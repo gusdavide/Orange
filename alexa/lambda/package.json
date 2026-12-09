@@ -1,0 +1,17 @@
+{
+  "name": "timbra-alexa-skill",
+  "version": "1.0.0",
+  "description": "Skill Alexa per Timbra - Rilevazione presenze OrangeHRM",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "ask-sdk-core": "^2.14.0",
+    "ask-sdk-model": "^1.42.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

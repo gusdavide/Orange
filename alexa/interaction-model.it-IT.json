@@ -1,0 +1,136 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "timbra",
+      "intents": [
+        {
+          "name": "PunchIntent",
+          "slots": [
+            { "name": "action", "type": "ACTION_TYPE" },
+            { "name": "time", "type": "AMAZON.TIME" },
+            { "name": "duration", "type": "AMAZON.DURATION" }
+          ],
+          "samples": [
+            "timbra {action}",
+            "registra {action}",
+            "segna {action}",
+            "voglio timbrare {action}",
+            "devo timbrare {action}",
+            "timbra {action} adesso",
+            "timbra {action} ora",
+            "timbra {action} subito",
+            "timbra {action} alle {time}",
+            "timbra {action} per le {time}",
+            "timbra {action} verso le {time}",
+            "timbra {action} tra {duration}",
+            "timbra {action} fra {duration}"
+          ]
+        },
+        {
+          "name": "NowIntent",
+          "slots": [],
+          "samples": [
+            "adesso",
+            "ora",
+            "subito",
+            "in questo momento",
+            "proprio ora",
+            "va bene adesso"
+          ]
+        },
+        {
+          "name": "AtTimeIntent",
+          "slots": [
+            { "name": "time", "type": "AMAZON.TIME" }
+          ],
+          "samples": [
+            "alle {time}",
+            "per le {time}",
+            "verso le {time}",
+            "intorno alle {time}",
+            "fissiamo alle {time}"
+          ]
+        },
+        {
+          "name": "RelativeTimeIntent",
+          "slots": [
+            { "name": "duration", "type": "AMAZON.DURATION" }
+          ],
+          "samples": [
+            "tra {duration}",
+            "fra {duration}",
+            "tra {duration} esatti",
+            "da qui a {duration}"
+          ]
+        },
+        {
+          "name": "StatusIntent",
+          "slots": [],
+          "samples": [
+            "stato",
+            "come sono messo",
+            "sono dentro",
+            "ho già timbrato",
+            "a che punto sono",
+            "qual è l'ultima timbratura",
+            "dimmi lo stato",
+            "sono in servizio"
+          ]
+        },
+        {
+          "name": "CancelScheduledIntent",
+          "slots": [],
+          "samples": [
+            "annulla la timbratura",
+            "cancella la timbratura",
+            "annulla la timbratura programmata",
+            "cancella la timbratura programmata",
+            "annulla l'uscita programmata",
+            "annulla l'entrata programmata",
+            "non timbrare più"
+          ]
+        },
+        { "name": "AMAZON.YesIntent" },
+        { "name": "AMAZON.NoIntent" },
+        { "name": "AMAZON.HelpIntent" },
+        { "name": "AMAZON.CancelIntent" },
+        { "name": "AMAZON.StopIntent" },
+        { "name": "AMAZON.FallbackIntent" },
+        { "name": "AMAZON.NavigateHomeIntent" }
+      ],
+      "types": [
+        {
+          "name": "ACTION_TYPE",
+          "values": [
+            {
+              "name": {
+                "value": "entrata",
+                "synonyms": [
+                  "ingresso",
+                  "entrare",
+                  "entrata in servizio",
+                  "timbrare entrata",
+                  "check in",
+                  "checkin"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "uscita",
+                "synonyms": [
+                  "uscire",
+                  "uscita dal servizio",
+                  "timbrare uscita",
+                  "fine servizio",
+                  "check out",
+                  "checkout"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

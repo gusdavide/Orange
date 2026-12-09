@@ -1,0 +1,7 @@
+# Unit tests
+
+Placeholder per i test unitari.
+
+I test Vitest principali si trovano vicino al codice sorgente:
+- `src/domain/time/resolve-punch.test.ts`
+- `src/domain/note/build-note.test.ts`

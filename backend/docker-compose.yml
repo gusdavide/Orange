@@ -1,0 +1,64 @@
+services:
+  api:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://timbra:timbra@db:5432/timbra
+      NODE_ENV: production
+      OHRM_BASE_URL: ${OHRM_BASE_URL}
+      OHRM_API_FLAVOR: ${OHRM_API_FLAVOR:-v2}
+      OHRM_CLIENT_ID: ${OHRM_CLIENT_ID}
+      TOKEN_ENC_KEY: ${TOKEN_ENC_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Europe/Rome}
+      JITTER_SECONDS: ${JITTER_SECONDS:-20}
+      SCHEDULE_MIN_LEAD_SECONDS: ${SCHEDULE_MIN_LEAD_SECONDS:-90}
+      LATE_GRACE_SECONDS: ${LATE_GRACE_SECONDS:-60}
+      MAX_BACKDATE_MINUTES: ${MAX_BACKDATE_MINUTES:-1440}
+      JOB_POLL_INTERVAL_MS: ${JOB_POLL_INTERVAL_MS:-1000}
+      JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: node dist/worker/scheduler.js
+    environment:
+      DATABASE_URL: postgres://timbra:timbra@db:5432/timbra
+      NODE_ENV: production
+      OHRM_BASE_URL: ${OHRM_BASE_URL}
+      OHRM_API_FLAVOR: ${OHRM_API_FLAVOR:-v2}
+      OHRM_CLIENT_ID: ${OHRM_CLIENT_ID}
+      TOKEN_ENC_KEY: ${TOKEN_ENC_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Europe/Rome}
+      JOB_POLL_INTERVAL_MS: ${JOB_POLL_INTERVAL_MS:-1000}
+      JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: timbra
+      POSTGRES_USER: timbra
+      POSTGRES_PASSWORD: timbra
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./src/db/migrations:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U timbra -d timbra"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,0 +1,28 @@
+# Segreti — mai committare
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# Build / cache
+.cache/
+.tmp/
+temp/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Test output
+test-results/
+playwright-report/

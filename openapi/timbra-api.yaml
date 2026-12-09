@@ -1,0 +1,1044 @@
+openapi: 3.0.3
+info:
+  title: Timbra API
+  version: 1.0.0
+  description: |
+    API unica per app, PWA e skill Alexa.
+
+    Regole principali:
+    - `POST /v1/punches` è l'unico punto di creazione: il backend decide se eseguire subito o schedulare.
+    - `clientRequestId` è obbligatorio e garantisce l'idempotenza.
+    - Gli orari sono sempre espressi in UTC (`targetAt`) e convertiti nel fuso del dipendente dal backend.
+    - Le note automatiche sono aggiunte dal backend e non possono essere omesse.
+  contact:
+    name: Timbra
+    email: support@timbra.example
+  license:
+    name: Proprietary
+servers:
+  - url: https://api.timbra.example
+    description: Produzione
+  - url: https://staging.timbra.example
+    description: Staging
+  - url: http://localhost:3000
+    description: Sviluppo locale
+tags:
+  - name: system
+  - name: profile
+  - name: auth
+  - name: punches
+  - name: records
+  - name: audit
+security:
+  - bearerAuth: []
+paths:
+  /v1/health:
+    get:
+      tags: [system]
+      summary: Stato del servizio
+      security: []
+      responses:
+        '200':
+          description: Servizio operativo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version, time]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, degraded]
+                  version:
+                    type: string
+                  time:
+                    type: string
+                    format: date-time
+                  dependencies:
+                    type: object
+                    additionalProperties:
+                      type: string
+                      enum: [ok, degraded, down]
+
+  /v1/me:
+    get:
+      tags: [profile]
+      summary: Profilo, stato del link e capacità abilitate
+      responses:
+        '200':
+          description: Profilo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Me'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/status:
+    get:
+      tags: [punches]
+      summary: Stato di presenza corrente
+      description: |
+        Restituisce stato, record aperto, timbrature programmate e un suggerimento.
+        È l'endpoint usato dalla skill Alexa per rispondere a "sono dentro?".
+      responses:
+        '200':
+          description: Stato
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Status'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /v1/punches:
+    post:
+      tags: [punches]
+      summary: Crea una timbratura (immediata, arretrata o programmata)
+      description: |
+        Il backend risolve `when` applicando le regole temporali:
+        - `NOW` → esecuzione immediata;
+        - `RELATIVE` negativo → timbratura arretrata con nota automatica;
+        - `RELATIVE` positivo o `AT` futuro → job schedulato con jitter ±20 s;
+        - `AT` passato oltre la tolleranza → timbratura immediata con nota `ore HH:MM`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PunchInput'
+            examples:
+              now:
+                summary: Entrata adesso
+                value:
+                  action: IN
+                  when:
+                    type: NOW
+                  note: In sede
+                  source: APP
+                  clientRequestId: 0193f2c4-8f3a-7c31-9b1e-2a4d5c6b7e80
+              backdated:
+                summary: Entrata 10 minuti fa
+                value:
+                  action: IN
+                  when:
+                    type: RELATIVE
+                    minutes: -10
+                  note: Traffico
+                  clientRequestId: 0193f2c4-8f3a-7c31-9b1e-2a4d5c6b7e81
+              scheduled:
+                summary: Uscita alle 15:00
+                value:
+                  action: OUT
+                  when:
+                    type: AT
+                    time: '15:00'
+                  clientRequestId: 0193f2c4-8f3a-7c31-9b1e-2a4d5c6b7e82
+      responses:
+        '200':
+          description: Timbratura eseguita
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PunchData'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+                  alexa:
+                    $ref: '#/components/schemas/AlexaPayload'
+        '202':
+          description: Timbratura programmata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PunchData'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+                  alexa:
+                    $ref: '#/components/schemas/AlexaPayload'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    get:
+      tags: [punches]
+      summary: Storico delle richieste di timbratura
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/RequestStatus'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Elenco
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PunchData'
+                  meta:
+                    $ref: '#/components/schemas/PaginatedMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/punches/{id}:
+    get:
+      tags: [punches]
+      summary: Dettaglio di una richiesta
+      parameters:
+        - $ref: '#/components/parameters/PunchId'
+      responses:
+        '200':
+          description: Dettaglio
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PunchData'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/punches/{id}/cancel:
+    post:
+      tags: [punches]
+      summary: Annulla una timbratura programmata
+      description: |
+        Consentito solo se `now < cancelableUntil` (`runAt − 30 s`).
+        In caso contrario risponde `409 TOO_LATE_TO_CANCEL` o `409 ALREADY_EXECUTED`.
+      parameters:
+        - $ref: '#/components/parameters/PunchId'
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 240
+      responses:
+        '200':
+          description: Annullata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PunchData'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /v1/records:
+    get:
+      tags: [records]
+      summary: Timbrature OrangeHRM normalizzate
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Elenco
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttendanceRecord'
+                  meta:
+                    $ref: '#/components/schemas/PaginatedMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+
+  /v1/records/latest:
+    get:
+      tags: [records]
+      summary: Ultima timbratura
+      responses:
+        '200':
+          description: Ultimo record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceRecord'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/records/{id}/fix-open:
+    post:
+      tags: [records]
+      summary: Chiude un record rimasto aperto
+      description: |
+        Operazione correttiva: la nota è obbligatoria.
+        Richiede `canUserModifyAttendance = true` lato OrangeHRM.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [punchOutAt, note, clientRequestId]
+              properties:
+                punchOutAt:
+                  type: string
+                  format: date-time
+                note:
+                  type: string
+                  minLength: 1
+                  maxLength: 240
+                clientRequestId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Record corretto
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AttendanceRecord'
+                  meta:
+                    $ref: '#/components/schemas/Meta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/auth/link/start:
+    post:
+      tags: [auth]
+      summary: Avvia il linking con OrangeHRM
+      description: Restituisce l'URL di autorizzazione OAuth2 con PKCE.
+      responses:
+        '200':
+          description: URL di autorizzazione
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [authorizationUrl, state, expiresAt]
+                    properties:
+                      authorizationUrl:
+                        type: string
+                        format: uri
+                      state:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/auth/link/callback:
+    get:
+      tags: [auth]
+      summary: Callback OAuth2 da OrangeHRM
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect al deep link dell'app con ticket monouso
+          headers:
+            Location:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /v1/auth/link/unlink:
+    post:
+      tags: [auth]
+      summary: Revoca il collegamento con OrangeHRM
+      description: |
+        Cancella i token conservati e imposta il link a `REVOKED`.
+        Le timbrature già registrate su OrangeHRM non vengono toccate.
+      responses:
+        '204':
+          description: Collegamento revocato
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/auth/token:
+    post:
+      tags: [auth]
+      summary: Rinnova il token Timbra
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: Nuovo token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [accessToken, refreshToken, expiresIn]
+                    properties:
+                      accessToken:
+                        type: string
+                      refreshToken:
+                        type: string
+                      expiresIn:
+                        type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoca il refresh token
+      responses:
+        '204':
+          description: Revocato
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/audit:
+    get:
+      tags: [audit]
+      summary: Eventi audit dell'utente
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Eventi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditEvent'
+                  meta:
+                    $ref: '#/components/schemas/PaginatedMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token Timbra emesso da `/v1/auth/token` o dall'account linking Alexa.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: UUID v7 della richiesta. Deve coincidere con `clientRequestId`.
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    PunchId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^pun_'
+
+  responses:
+    BadRequest:
+      description: Richiesta non valida
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unauthorized:
+      description: Token mancante, scaduto o link OrangeHRM scaduto
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Forbidden:
+      description: Permesso insufficiente
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: Risorsa inesistente o non appartenente all'utente
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: Conflitto di stato (record aperto, doppione, corsa critica)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unprocessable:
+      description: Richiesta valida ma non applicabile (backdating, overlap, note)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    TooManyRequests:
+      description: Rate limit superato
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+        RateLimit-Limit:
+          schema:
+            type: integer
+        RateLimit-Remaining:
+          schema:
+            type: integer
+        RateLimit-Reset:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unavailable:
+      description: Dipendenza non disponibile o clock skew
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+
+  schemas:
+    Meta:
+      type: object
+      required: [requestId]
+      properties:
+        requestId:
+          type: string
+          example: req_01JB8Z3K4M5N6P7Q8R9S0T
+    PaginatedMeta:
+      allOf:
+        - $ref: '#/components/schemas/Meta'
+        - type: object
+          properties:
+            total:
+              type: integer
+            nextCursor:
+              type: string
+              nullable: true
+
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, retryable, requestId]
+          properties:
+            code:
+              type: string
+              example: OHRM_OVERLAP_IN
+            message:
+              type: string
+              example: L'orario scelto si sovrappone a un'altra timbratura.
+            hint:
+              type: string
+              example: Scegli un orario diverso o correggi la timbratura esistente.
+            details:
+              type: object
+              additionalProperties: true
+            retryable:
+              type: boolean
+            requestId:
+              type: string
+
+    When:
+      oneOf:
+        - $ref: '#/components/schemas/WhenNow'
+        - $ref: '#/components/schemas/WhenRelative'
+        - $ref: '#/components/schemas/WhenAt'
+      discriminator:
+        propertyName: type
+        mapping:
+          NOW: '#/components/schemas/WhenNow'
+          RELATIVE: '#/components/schemas/WhenRelative'
+          AT: '#/components/schemas/WhenAt'
+    WhenNow:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum:
+            - NOW
+    WhenRelative:
+      type: object
+      required: [type, minutes]
+      properties:
+        type:
+          type: string
+          enum:
+            - RELATIVE
+        minutes:
+          type: integer
+          minimum: -10080
+          maximum: 10080
+          description: Negativo = passato, positivo = futuro.
+          example: -10
+    WhenAt:
+      type: object
+      required: [type, time]
+      properties:
+        type:
+          type: string
+          enum:
+            - AT
+        date:
+          type: string
+          format: date
+          description: Se assente, oggi nel fuso del dipendente.
+        time:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          example: '15:00'
+
+    PunchInput:
+      type: object
+      required: [action, when, clientRequestId]
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum: [IN, OUT]
+        when:
+          $ref: '#/components/schemas/When'
+        note:
+          type: string
+          maxLength: 240
+          description: Nota utente. La nota automatica è aggiunta dal backend.
+        source:
+          type: string
+          enum: [APP, ALEXA, AUTO]
+          default: APP
+        clientRequestId:
+          type: string
+          format: uuid
+        confirm:
+          type: boolean
+          default: false
+
+    RequestStatus:
+      type: string
+      enum: [RECEIVED, VALIDATED, SCHEDULED, EXECUTING, SUCCEEDED, FAILED, CANCELED]
+    PunchMode:
+      type: string
+      enum: [NOW, BACKDATED, SCHEDULED, LATE]
+    Action:
+      type: string
+      enum: [IN, OUT]
+    RecordState:
+      type: string
+      enum: [PUNCHED_IN, PUNCHED_OUT]
+
+    PunchData:
+      type: object
+      required: [id, status, mode, action, targetAt]
+      properties:
+        id:
+          type: string
+          example: pun_01JB8Z3K4M5N6P7Q8R9S0T
+        status:
+          $ref: '#/components/schemas/RequestStatus'
+        mode:
+          $ref: '#/components/schemas/PunchMode'
+        action:
+          $ref: '#/components/schemas/Action'
+        targetAt:
+          type: string
+          format: date-time
+        requestedFor:
+          type: string
+          format: date-time
+          nullable: true
+        executedAt:
+          type: string
+          format: date-time
+          nullable: true
+        scheduledFor:
+          type: string
+          format: date-time
+          nullable: true
+        jitterSeconds:
+          type: integer
+          nullable: true
+        note:
+          type: string
+          nullable: true
+        cancelableUntil:
+          type: string
+          format: date-time
+          nullable: true
+        jobId:
+          type: string
+          nullable: true
+        record:
+          $ref: '#/components/schemas/AttendanceRecord'
+        warnings:
+          type: array
+          items:
+            type: string
+
+    AttendanceRecord:
+      type: object
+      required: [id, state]
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+          format: date
+        state:
+          $ref: '#/components/schemas/RecordState'
+        punchInAt:
+          type: string
+          format: date-time
+          nullable: true
+        punchOutAt:
+          type: string
+          format: date-time
+          nullable: true
+        durationMinutes:
+          type: integer
+          nullable: true
+        punchInNote:
+          type: string
+          nullable: true
+        punchOutNote:
+          type: string
+          nullable: true
+        source:
+          type: string
+          enum: [APP, ALEXA, AUTO]
+        flags:
+          type: array
+          items:
+            type: string
+            enum: [OPEN_PREVIOUS_DAY, NO_PUNCH_OUT, ROUNDED_BY_POLICY, OUTSIDE_SHIFT]
+
+    Me:
+      type: object
+      required: [employee, link, capabilities, policy]
+      properties:
+        employee:
+          type: object
+          required: [empNumber, employeeId, displayName, timezoneName]
+          properties:
+            empNumber:
+              type: integer
+            employeeId:
+              type: string
+            displayName:
+              type: string
+            timezoneName:
+              type: string
+              example: Europe/Rome
+        link:
+          type: object
+          required: [status]
+          properties:
+            status:
+              type: string
+              enum: [ACTIVE, EXPIRED, REVOKED, MISSING]
+            linkedAt:
+              type: string
+              format: date-time
+            lastRefreshAt:
+              type: string
+              format: date-time
+        capabilities:
+          type: object
+          properties:
+            canPunchNow:
+              type: boolean
+            canBackdate:
+              type: boolean
+            canBackdateMinutes:
+              type: integer
+            canSchedule:
+              type: boolean
+            canModifyOwnRecords:
+              type: boolean
+            maxNoteLength:
+              type: integer
+        policy:
+          type: object
+          properties:
+            jitterSeconds:
+              type: integer
+            scheduleMinLeadSeconds:
+              type: integer
+            lateGraceSeconds:
+              type: integer
+
+    Status:
+      type: object
+      required: [state, serverTime]
+      properties:
+        state:
+          type: string
+          enum: [PUNCHED_IN, PUNCHED_OUT, NO_RECORDS, UNKNOWN]
+        since:
+          type: string
+          format: date-time
+          nullable: true
+        openRecord:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: integer
+            punchInAt:
+              type: string
+              format: date-time
+            note:
+              type: string
+              nullable: true
+            isPreviousDay:
+              type: boolean
+        lastRecord:
+          $ref: '#/components/schemas/AttendanceRecord'
+        scheduled:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              action:
+                $ref: '#/components/schemas/Action'
+              scheduledFor:
+                type: string
+                format: date-time
+              cancelableUntil:
+                type: string
+                format: date-time
+        suggestion:
+          type: object
+          nullable: true
+          properties:
+            action:
+              $ref: '#/components/schemas/Action'
+            reason:
+              type: string
+        serverTime:
+          type: string
+          format: date-time
+        clockSkewSeconds:
+          type: integer
+
+    AlexaPayload:
+      type: object
+      required: [speech, shouldEndSession]
+      properties:
+        speech:
+          type: string
+        reprompt:
+          type: string
+        shouldEndSession:
+          type: boolean
+        confirmIntent:
+          type: string
+          nullable: true
+        card:
+          type: object
+          properties:
+            title:
+              type: string
+            content:
+              type: string
+        directives:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+
+    AuditEvent:
+      type: object
+      required: [id, occurredAt, event]
+      properties:
+        id:
+          type: integer
+        occurredAt:
+          type: string
+          format: date-time
+        event:
+          type: string
+          example: punch.executed
+        actorType:
+          type: string
+          enum: [EMPLOYEE, SYSTEM, ADMIN]
+        targetType:
+          type: string
+          nullable: true
+        targetId:
+          type: string
+          nullable: true
+        detail:
+          type: object
+          additionalProperties: true

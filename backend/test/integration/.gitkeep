@@ -1,0 +1,8 @@
+# Integration tests
+
+Placeholder per i test di integrazione (richiedono DB PostgreSQL attivo).
+
+Esempi da implementare:
+- `punch-flow.test.ts` — flusso completo NOW/BACKDATED/SCHEDULED
+- `scheduler.test.ts` — polling e esecuzione job
+- `auth-flow.test.ts` — OAuth2 PKCE link/callback
